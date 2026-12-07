@@ -1,9 +1,7 @@
 import torch
-import torch.nn as nn
 import os
-import matplotlib.pyplot as plt
 from tqdm import tqdm
-from sklearn.metrics import f1_score,roc_auc_score
+from sklearn.metrics import roc_auc_score
 
 
 def train(model, train_dataloader, val_dataloader, criterion, optimizer, ppath, scheduler = None, num_epochs=50, backbone='Retina', save=False, device='cpu', patience=7, train_sampler=None, is_main_process=True):
@@ -33,14 +31,11 @@ def train(model, train_dataloader, val_dataloader, criterion, optimizer, ppath, 
     binary = True if train_dataloader.dataset.labels.shape[1] == 2 else False
 
     train_losses = []
-    val_losses = []
-    # f1_scores = []
     auc_scores = []
 
     best_model_info = {
         'epoch': 0,
         'state_dict': None,
-        # 'f1_score': 0.0,
         'auc_score': 0.0,
     }
     epochs_no_improve = 0
@@ -51,7 +46,6 @@ def train(model, train_dataloader, val_dataloader, criterion, optimizer, ppath, 
             train_sampler.set_epoch(epoch)
         model.train()
         total_loss = 0.0
-        total_accuracy = 0.0
         num_train_batches = len(train_dataloader)
 
         for batch in tqdm(train_dataloader, total=num_train_batches):
@@ -77,7 +71,6 @@ def train(model, train_dataloader, val_dataloader, criterion, optimizer, ppath, 
         if is_main_process:
             model.eval()
             val_loss = 0.0
-            all_preds = []
             all_labels = []
             all_probs = []
 
@@ -96,62 +89,49 @@ def train(model, train_dataloader, val_dataloader, criterion, optimizer, ppath, 
                             torch.argmax(val_labels, dim=1)
                         ).item()
 
-                    preds = (
-                        val_outputs.round()
-                        if binary
-                        else torch.argmax(val_outputs, dim=1)
-                    )
-                    probs = (
-                        torch.sigmoid(val_outputs)
-                        if binary
-                        else torch.softmax(val_outputs, dim=1)
-                    )
-
-                    all_probs.extend(probs.cpu().numpy())
-                    all_preds.extend(preds.cpu().numpy())
-                    all_labels.extend(
-                        val_labels.cpu().numpy()
-                        if binary
-                        else torch.argmax(val_labels, dim=1).cpu().numpy()
-                    )
-
+                    probs = torch.softmax(val_outputs, dim=1)
+                    all_probs.extend((probs[:, 1] if binary else probs).cpu().numpy())
+                    all_labels.extend(torch.argmax(val_labels, dim=1).cpu().numpy())
+                    
             val_loss /= len(val_dataloader)
             if binary:
-                auc = roc_auc_score(all_labels, all_probs, average='macro')
+                auc = roc_auc_score(all_labels, all_probs) 
             else:
                 auc = roc_auc_score(all_labels, all_probs, average='macro', multi_class='ovr')
-            # f1 = f1_score(all_labels, all_preds, average="macro")
-            # f1_scores.append(f1)
             auc_scores.append(auc)
 
-            if scheduler is not None:
-                scheduler.step(val_loss)
+            
         else:
             # Dummy values for non-rank-0 processes
             val_loss = 0.0
-            # f1 = 0.0
             auc = 0.0
-        
+        if train_sampler is not None:
+            # Create tensors to hold the values
+            val_loss_tensor = torch.tensor(val_loss, device=device)
+            # Broadcast the values across all processes
+            torch.distributed.broadcast(val_loss_tensor, src=0)
+            val_loss = val_loss_tensor.item()
+            
+        if scheduler is not None:
+            scheduler.step(val_loss)
+
         # if train_sampler is not None:
         #     torch.distributed.barrier()
 
         if is_main_process:
-            # print(f'Epoch {epoch + 1}, Train Loss: {avg_train_loss}, Val Loss: {val_loss}, F1 Score: {f1}')
             print(f'Epoch {epoch + 1}, Train Loss: {avg_train_loss}, Val Loss: {val_loss}, AUC Score: {auc}')
 
-            # if f1 > best_model_info['f1_score']:
+
             if auc > best_model_info['auc_score']:
                 best_model_info['epoch'] = epoch + 1
                 if train_sampler is not None:  # DDP case
                     best_model_info['state_dict'] = {
-                        k: v.cpu() for k, v in model.module.state_dict().items()
+                        k: v.detach().cpu().clone() for k, v in model.module.state_dict().items()
                     }
                 else:
                     best_model_info['state_dict'] = {
-                        k: v.cpu() for k, v in model.state_dict().items()
+                        k: v.detach().cpu().clone() for k, v in model.state_dict().items()
                     }
-                # best_model_info['state_dict'] = model.state_dict()
-                # best_model_info['f1_score'] = f1
                 best_model_info['auc_score'] = auc
                 epochs_no_improve = 0
             else:
@@ -183,6 +163,7 @@ def train(model, train_dataloader, val_dataloader, criterion, optimizer, ppath, 
     if is_main_process and save:
         os.makedirs(os.path.join(ppath, 'output/models'), exist_ok=True)
         torch.save(best_model_info['state_dict'], os.path.join(ppath, f'output/models/{backbone}_best.pth'))
+
 
     if train_sampler is not None:
         torch.distributed.barrier()
