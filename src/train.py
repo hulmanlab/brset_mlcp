@@ -161,8 +161,8 @@ def train(model, train_dataloader, val_dataloader, criterion, optimizer, ppath, 
             model.load_state_dict(best_model_info['state_dict'])
 
     if is_main_process and save:
-        os.makedirs(os.path.join(ppath, 'output/models'), exist_ok=True)
-        torch.save(best_model_info['state_dict'], os.path.join(ppath, f'output/models/{backbone}_best.pth'))
+        os.makedirs(os.path.join(ppath, 'output/models/macula_only'), exist_ok=True)
+        torch.save(best_model_info['state_dict'], os.path.join(ppath, f'output/models/macula_only/{backbone}_best.pth'))
 
 
     if train_sampler is not None:
