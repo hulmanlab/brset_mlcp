@@ -16,7 +16,7 @@ option_list <- list(
 opts <- parse_args(OptionParser(option_list = option_list))
 path <- opts$prob_root
 prob_root <- file.path(getwd(), "output", "predicted_probabilities", path)
-# prob_root <- '/home/livieymli/brset_analysis/BRSET/output/predicted_probabilities/BRSET_TL'
+prob_root <- '/home/livieymli/brset_analysis/BRSET/output/predicted_probabilities/unweighted'
 setwd(prob_root)
 
 files <- list.files(
@@ -29,7 +29,7 @@ files <- sort(files)
 
 # Create a plotting function
 plot_probs <- function(df, prob_col, invert_labels, title_text, subtitle_text, x_text) {
-  pd_lx <- if (ncol(df) > 4) 'none' else c(0.15, 1.01)
+  pd_lx <- if ("y_prob_0" %in% names(df)) 'none' else c(0.15, 1.01)
   df_binned <- df %>%
     mutate(bin_num = .data[[prob_col]]) %>%
     mutate(bin = cut(bin_num, breaks = seq(0, 1, by = 0.01), include.lowest = TRUE)) %>%
@@ -57,7 +57,7 @@ plot_probs <- function(df, prob_col, invert_labels, title_text, subtitle_text, x
           # y = "Percentage (%)"
           ) + 
     {
-      if (ncol(df) > 4) {
+      if ("y_prob_0" %in% names(df)) {
         scale_fill_manual(values = c("#004D40", "#FFC107", "#D81B60"),
                           name = NULL)
       } else {
@@ -117,7 +117,7 @@ for (i in seq_along(files)) {
   df<-read.csv(name)
 
   # Optional: patch missing extreme values in-place
-  if (ncol(df) > 3) {
+  if ("y_prob_0" %in% names(df)) {
     df$y_prob_0[df$y_prob_0 == 0] <- 1e-5
     df$y_prob_0[df$y_prob_0 == 1] <- 0.99999
     df$y_prob_1[df$y_prob_1 == 0] <- 1e-5
@@ -145,7 +145,7 @@ for (i in seq_along(files)) {
   
 
   # Define input
-  if (ncol(df) > 4) {
+  if ("y_prob_0" %in% names(df)) {
     plot_list <- list(
     list(prob_col = "y_prob_0", invert_labels = c("y_test_1", "y_test_2"), title = "Normal", subtitle = "", x = ""),
     list(prob_col = "y_prob_1", invert_labels = c("y_test_0", "y_test_2"), title = "Non-proliferative retinopathy", subtitle = "", x = ""),
@@ -188,7 +188,7 @@ for (i in seq_along(files)) {
   }
     
   # Create long-format calibration data
-  if (ncol(df) > 4) {
+  if ("y_prob_0" %in% names(df)) {
     df_calib <- get_calib_df(df$y_prob_0, df$y_test_0, "Normal")
     df_calib <- rbind(df_calib,
                       get_calib_df(df$y_prob_1, df$y_test_1, "Non-proliferative Retinopathy"))
@@ -214,7 +214,7 @@ for (i in seq_along(files)) {
     )
   }
   
-  cp_lx <- if (ncol(df) > 4) 0.3 else 0.16
+  cp_lx <- if ("y_prob_0" %in% names(df)) 0.3 else 0.16
   # Plot
   cp <- ggplot(df_calib, aes(x = x, y = y, color = class)) +
     geom_line(linewidth = 1.5) +

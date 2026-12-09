@@ -17,8 +17,9 @@ option_list <- list(
 
 opts <- parse_args(OptionParser(option_list = option_list))
 path <- opts$prob_root
-# prob_root <- file.path(getwd(), "output", "predicted_probabilities", path)
-prob_root <- '/home/livieymli/brset_analysis/BRSET/output/predicted_probabilities/mBRSET_TL_b'
+prob_root <- file.path(getwd(), "output", "predicted_probabilities", path)
+# prob_root <- '/home/livieymli/brset_analysis/BRSET/output/predicted_probabilities/mBRSET_TL_b'
+data_dir <- file.path(getwd(), "data")  # before setwd: holds recalib_fit_<path>.csv
 setwd(prob_root)
 scale <- if (grepl("mBRSET", prob_root, ignore.case = TRUE)) c(-0.05, 0.25) else c(-0.2, 0.1)
 model <- "retfound"
@@ -40,8 +41,10 @@ if (length(name) == 0L) {
 }
 name <- sub("\\.csv$", "", basename(name[1]))
 print(name)
+# image_ids as character so mBRSET ids like "1002.10" are not read as 1002.1
 test_data <- read.csv(file = file.path(prob_root, paste0(name, ".csv")),
-                      header = TRUE, sep = ",")
+                      header = TRUE, sep = ",",
+                      colClasses = c(image_ids = "character"))
 
 
 # # Define helper function
@@ -63,23 +66,22 @@ clip_probs <- function(p, eps = 1e-6) pmin(pmax(p, eps), 1 - eps)
 
 # -------------------------------
 # 2️⃣ Split test_data into calibration (1/3) and evaluation (2/3)
+#    using the patient-level, DR-grade-stratified split from
+#    data/recalibration_split.py (data/recalib_fit_<prob_root>.csv)
 # -------------------------------
-set.seed(42)
-
-# Split indices by outcome
-idx_0 <- which(test_data$y_test == 0)
-idx_1 <- which(test_data$y_test == 1)
-
-# Sample 1/3 from each class
-cal_0 <- sample(idx_0, size = floor(length(idx_0) / 3))
-cal_1 <- sample(idx_1, size = floor(length(idx_1) / 3))
-
-# Combine calibration indices
-cal_idx <- c(cal_0, cal_1)
+fit_ids <- read.csv(file.path(data_dir, paste0("recalib_fit_", path, ".csv")),
+                    colClasses = "character")$image_ids
+missing_ids <- setdiff(fit_ids, test_data$image_ids)
+if (length(missing_ids) > 0L) {
+  stop(sprintf("%d fit image_ids not found in %s.csv", length(missing_ids), name))
+}
+cal_idx <- which(test_data$image_ids %in% fit_ids)
 
 # Create datasets
 cal_data  <- test_data[cal_idx, ]
 eval_data <- test_data[-cal_idx, ]
+print(sprintf("Calibration set: %d images, evaluation set: %d images",
+              nrow(cal_data), nrow(eval_data)))
 # Avoid 0 or 1 probabilities for logit transformation
 eps <- 1e-5
 # Extract predictions and true labels

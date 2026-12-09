@@ -128,7 +128,7 @@ for col in range(ncols):
               anchor="mm",
               font=font_label)
     
-canvas.save(os.path.join(os.path.dirname(plot_dir), "summary", "Calibration_Comparison_3c.png"), dpi=(300, 300))
+canvas.save(os.path.join(os.path.dirname(plot_dir), "summary", "Calibration_Comparison_3c.png"), dpi=(100, 100))
 
 # reduce margins between subplots
 
